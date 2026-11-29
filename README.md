@@ -11,7 +11,7 @@ The linked READMEs describe module-specific inputs, environments, methods, comma
 | Area | Guide | What you will find |
 | --- | --- | --- |
 | Artificial data | [Artificial datasets](Artificial_datasets/README.md) | Time-agnostic and time-aware synthetic-feature datasets, CSV/RData formats, date alignment, imputation indicators, and generation procedure. |
-| LASSO | [LASSO reproducibility](LASSO/README.md) | MuSPAD and time-only fitting scripts; metrics, bootstrap confidence intervals, and calibration from saved predictions. |
+| LASSO | [LASSO reproducibility](LASSO/README.md) | Original MuSPAD and time-only models, extended rolling-origin analysis with incidence-based predictors, metrics, bootstrap confidence intervals, calibration and prediction export. |
 | MLP | [MLP scripts and table reproduction](MLP/README.md) | Original fitting and explanations, ten-seed Keras-2 refits, and performance/calibration table generation. |
 | MLP with differential privacy | [DP table reproduction](MLP/Table_reproduction_DP/MLP_with_DP/README.md) | Table generation from supplied per-fold results, cached training input, seeded DP workers, and zero-noise control. |
 | VAR | [VAR models and table reproduction](VAR/README.md) | MuSPAD and incidence-only models, saved-prediction table generation, and artificial-data refitting across lag orders and rolling origins. |
@@ -26,7 +26,7 @@ MuSPAD collected questionnaire and serological data in two survey rounds during 
 
 | Analysis | Data structure | Models and baseline |
 | --- | --- | --- |
-| Time-agnostic | 279 survey days; predictors at t paired with incidence at t + 7; chronological training/test split | LASSO and MLP; time-only baselines |
+| Time-agnostic | 279 survey days; predictors at t paired with incidence at t + 7; chronological training/test split and extended rolling-origin evaluation | LASSO and MLP; time-only and incidence-only baselines |
 | Time-aware | 408 consecutive days; seven-day forecasting evaluated at five origins: 65%, 67.5%, 75%, 80%, and full training period | VAR and LSTM; incidence-only baselines |
 
 Individual-level MuSPAD data are restricted and are not distributed here. The existing project documentation directs access requests to [SeroHub](https://serohub.net/); access is subject to approval. Rebuilding the original datasets additionally requires the cleaned participant object (`df_merge_clean`), the selected-variable input, and the RKI county-level incidence file referenced by the preprocessing scripts.
@@ -96,7 +96,7 @@ In PowerShell, create a separate input directory, copy the same 31 files into it
 
 Use each model's guide for dependencies and input configuration. These workflows require more software and data than table regeneration:
 
-- **LASSO:** R with `glmnet`, `missForest`, and the packages listed in its guide.
+- **LASSO:** R with `glmnet`, `missForest`, and the packages listed in its guide. See the [LASSO guide](LASSO/README.md) for the extended rolling-origin analysis and prediction export.
 - **MLP refits:** legacy R `keras` and a compatible Keras-2 Python environment; the documented setup uses TensorFlow/Keras 2.15.1 and `MLP_PYTHON`.
 - **LSTM training:** R preparation followed by Python TensorFlow/Keras, `keras_tuner`, NumPy, and pandas; explanation scripts also use LIME/SHAP. Check the scripts' compatibility requirements before installing.
 - **DP retraining:** its own R/Python environment selected through `DP10SEED_PYTHON`; follow the dedicated guide for legacy Keras configuration.
@@ -115,9 +115,9 @@ VAR_PRED_DIR="$PWD/VAR" Rscript VAR/VAR_generate_tables.R --from-refit
 
 `--check-input` validates the data without fitting. The refit runs 300 fits (two models × three lag orders × five origins × ten seeds) and writes its 31 prediction/training-input RData files into `VAR/` by default. The final command generates tables from these new files. These artificial-data results demonstrate the method; they do not recover the manuscript's numerical results. Use `VAR_REFIT_DIR` to change the refit output location and set `VAR_PRED_DIR` to that same directory for table generation.
 
-Repository paths follow the folder structure of this checkout. **Run R scripts from the repository root**; each script captures that directory before any later `setwd()` calls. Python scripts locate the repository from their own file location. Create the output folders expected by the original analysis scripts when needed; earlier interactive dependencies still apply. Keep new fitting outputs separate from the supplied manuscript predictions.
+Repository paths generally follow the folder structure of this checkout. **Run R scripts from the repository root** unless otherwise specified. Some scripts retain original shared-drive paths that must be configured or adapted. Python scripts locate the repository from their own file location. Create the output folders expected by the original analysis scripts when needed; earlier interactive dependencies still apply. Keep new fitting outputs separate from the supplied manuscript predictions.
 
-External inputs can be configured without editing the scripts:
+External inputs can be configured through environment variables where supported:
 
 | Variable | Purpose / default |
 | --- | --- |
@@ -172,10 +172,13 @@ Merged SHAP/LIME CSVs     -> clustering-sensitivity summaries
 | --- | --- |
 | [Graphics/Predicted_values/](Compare_models/Graphics/Predicted_values/) | Saved observed/predicted incidence in RData format, organized by forecast origin. |
 | [Graphics/Graphic_grid_diff_seeds.R](Compare_models/Graphics/Graphic_grid_diff_seeds.R) | Creates faceted observed-versus-predicted comparison figures, including displays across seeds. |
+| [Graphics/Graphic_grid_diff_seeds_amended.R](Compare_models/Graphics/Graphic_grid_diff_seeds_amended.R) | Generates revised 16-panel comparison figures for LASSO, MLP, LSTM and VAR across five forecasting origins, with optional prediction ranges across seeds. |
 | [Metrics/Metrics_all_models_diff_seeds.R](Compare_models/Metrics/Metrics_all_models_diff_seeds.R) | Cross-model RMSE summaries from saved predictions. |
 | [Metrics/Metrics_timeseries_models_diff_splits_diff_seeds.R](Compare_models/Metrics/Metrics_timeseries_models_diff_splits_diff_seeds.R) | Time-series model comparisons across splits and seeds. |
 
 Prediction folders are [fullData](Compare_models/Graphics/Predicted_values/fullData/), [65percentData](Compare_models/Graphics/Predicted_values/65percentData/), [675percentData](Compare_models/Graphics/Predicted_values/675percentData/) (67.5%), [threefourthData](Compare_models/Graphics/Predicted_values/threefourthData/) (75%), and [80percentData](Compare_models/Graphics/Predicted_values/80percentData/). All contain LSTM and non-seeded VAR predictions; each has a `VAR_with_seeds/` subfolder for seeded VAR predictions. `fullData/` additionally contains LASSO and MLP predictions and `VAR_train_terms.RData`, which supplies the training observations, fitted values, and preceding observations used by the VAR table generator.
+
+The amended plotting script requires `ggplot2`, `dplyr` and `stringr`, and all 16 corresponding prediction files per origin. Supply any additional prediction files not included in the checkout and configure the input/output paths before running `Rscript Compare_models/Graphics/Graphic_grid_diff_seeds_amended.R`. It generates TIFF figures without modifying the saved predictions.
 
 
 ### Variable_Importance/
@@ -204,5 +207,3 @@ If you use this code, please cite the accompanying manuscript:
 > Predicting COVID-19 incidence from seroprevalence and population-based cohort data using interpretable machine learning with differential privacy analysis
 Jessica Krepel, Ruta Binkyte, Raouf Kerkouche, Manuela Harries, Carolina J. Klett-Tammen, Mario Fritz, Stefan Kesselheim, Martin Kühn, Alina Bazarova, Berit Lange, with the MuSPAD study group, RESPINOW study group
 medRxiv 2026.04.01.26349876; doi: https://doi.org/10.64898/2026.04.01.26349876
-
-
