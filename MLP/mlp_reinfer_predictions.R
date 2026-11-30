@@ -1,4 +1,5 @@
-
+# Generate predictions from saved MLP models. See MLP/README.md.
+# deterministic CPU matmul; MUST be set before tensorflow is imported
 Sys.setenv(OMP_NUM_THREADS = "1", OMP_DYNAMIC = "FALSE")
 
 options(warn = 1)
@@ -20,7 +21,7 @@ py_run_string(paste(
   "sys.modules['tensorflow.keras'] = _kmod",
   "print('preseed ok; keras file:', _kmod.__file__)", sep = "\n"))
 
-
+# Use the same output directory and stamp as the fitting script.
 STAMP <- Sys.getenv("MLP_LP_STAMP", "refit")
 OUT_DIR <- Sys.getenv("MLP_RUN_DIR", "MLP/results/refit")
 ART_DIR <- file.path(OUT_DIR, "artifacts")
@@ -29,9 +30,7 @@ dir.create(RI_DIR, recursive=TRUE, showWarnings=FALSE)
 DATA_FILE <- Sys.getenv("MLP_DATA_FILE")
 stopifnot(file.exists(DATA_FILE), dir.exists(ART_DIR))
 
-# ---------------------------------------------------------------------------
-# anchors & constants (verbatim from the canonical run script)
-# ---------------------------------------------------------------------------
+
 ORIGINS <- c("65", "67.5", "75", "80", "100")
 SPLIT_ANCHORS <- list(
   "65"   = list(origin = "2021-03-24", n_train = 170L, n_test = 17L,
@@ -53,6 +52,7 @@ EXPECTED_IN <- c(missForest_refit = 122L, A_inc_today = 1L,
                  D_inc_today_time = 2L, B_inc_today_muspad = 123L,
                  C_inc_today_muspad_noTime = 122L, onlyTime_refit = 1L)
 
+
 n_fail <- 0L
 guard_rows <- list()
 check <- function(id, ok, detail = "") {
@@ -64,7 +64,7 @@ check <- function(id, ok, detail = "") {
   invisible(ok)
 }
 
-# CSV writer (verbatim from the canonical run script)
+# CSV writer (verbatim from the fitting script)
 fmt_cell <- function(v) {
   if (is.na(v)) return("\"NA\"")
   if (is.numeric(v)) return(format(v, digits = 15, scientific = FALSE, trim = TRUE))
@@ -80,13 +80,9 @@ write_csv_delim <- function(df, path) {
   writeLines(lines, path)
 }
 
-cat("== reinfer_repro_2026-11-09 (re-inference, no training) ==\n")
+cat("== MLP prediction from saved models (no training) ==\n")
 
-# ---------------------------------------------------------------------------
-# 1) independently re-derive the ground truth from data_cache
-#    (same idioms as the canonical run script: df_ts_inc, day-168 removal,
-#     target-date anchoring, 27-row test windows)
-# ---------------------------------------------------------------------------
+
 env <- new.env()
 load(DATA_FILE, envir = env)
 d0 <- env[["df_ts_inc"]]
@@ -188,9 +184,7 @@ for (olab in ORIGINS) {
                   A$n_train, inp$n_in, EXT_N_TEST, inp$n_in, tl))
     stopifnot(ok)
 
-    # ---- scaler parameters bit-identical to scale(train_val_dat) ----
-    # (unname both sides: as.numeric() strips names; the colnames check below
-    #  pins the parameter order to the input columns)
+
     sc_tv <- scale(inp$train_val_dat)
     ok <- identical(unname(as.numeric(sc$center)), unname(attr(sc_tv, "scaled:center"))) &&
           identical(unname(as.numeric(sc$scale)),  unname(attr(sc_tv, "scaled:scale"))) &&
@@ -220,7 +214,6 @@ for (olab in ORIGINS) {
     train_metrics_s2 <- matrix(NA_real_, nrow = 10, ncol = 6,
                                dimnames = list(NULL, c("rmse", "mse", "mae", "smape", "mase", "r2")))
 
-    # ---- onlyTime frames are literally df_ts_inc[, 2] (re-derivable) ----
     if (tl == "onlyTime_refit") {
       ok <- identical(as.numeric(inp$testdat[[1L]]), as.numeric(df_ts_inc[te_i, 2])) &&
             identical(as.numeric(inp$train_val_dat[[1L]]), as.numeric(df_ts_inc[tr_i, 2]))
@@ -229,7 +222,7 @@ for (olab in ORIGINS) {
       stopifnot(ok)
     }
 
-    # ---- canonical run outputs for this cell ----
+    # ---- saved fitting outputs for this cell ----
     runp  <- read.csv(file.path(OUT_DIR,
       sprintf("mlp_incidence_variants_lp_predictions_%s_%s_%s.csv", olab, tl, STAMP)),
       sep = ";", check.names = FALSE)

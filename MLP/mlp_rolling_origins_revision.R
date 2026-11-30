@@ -1,4 +1,11 @@
+# Fit MLP models across five forecasting origins. See MLP/README.md.
+PREFLIGHT <- identical(Sys.getenv("MLP_LP_PREFLIGHT", unset = "0"), "1")
+PYTHON <- Sys.getenv("MLP_PYTHON", unset = "")
+if (!PREFLIGHT && (!nzchar(PYTHON) || !file.exists(PYTHON))) {
+  stop("MLP_PYTHON must point to the python.exe of the TF 2.15.1 venv (preflight run: set MLP_LP_PREFLIGHT=1)")
+}
 
+# Output configuration
 RUNID <- "refit"
 STAMP <- Sys.getenv("MLP_LP_STAMP", "refit")
 OUT_DIR <- Sys.getenv("MLP_RUN_DIR", "MLP/results/refit")
@@ -10,7 +17,7 @@ CITY_CSV <- Sys.getenv("MLP_CITY_CSV")
 RKI_CSV <- Sys.getenv("MLP_RKI_CSV")
 for (fp in c(DATA_FILE, CITY_CSV, RKI_CSV)) stopifnot(file.exists(fp))
 
-cat("== mlp_incidence_variants_lockedprotocol_repro_2026-11-09 ==\n")
+cat("== MLP rolling-origin evaluation ==\n")
 cat("mode:", if (PREFLIGHT) "PREFLIGHT (no TF, no fits)" else "FULL RUN", "\n")
 
 options(warn = 1)
@@ -20,7 +27,9 @@ suppressPackageStartupMessages({
   library(tidyverse)
 })
 
-
+# ---------------------------------------------------------------------------
+# guard bookkeeping (locked idiom)
+# ---------------------------------------------------------------------------
 n_fail <- 0L
 guard_rows <- list()
 check <- function(id, ok, detail = "") {
@@ -54,9 +63,7 @@ write_csv_delim <- function(df, path) {
   writeLines(lines, path)
 }
 
-# ---------------------------------------------------------------------------
-# anchors & constants (hard-coded guards; see header)
-# ---------------------------------------------------------------------------
+
 ORIGINS <- c("65", "67.5", "75", "80", "100")
 
 SPLIT_ANCHORS <- list(
@@ -71,9 +78,6 @@ SPLIT_ANCHORS <- list(
   "100"  = list(origin = "2021-07-15", n_train = 251L, n_test = 27L,
                 first_te = "2021-07-16", last_te = "2021-08-23"))
 
-# test27 extension: every origin's test set is the 27-row window starting at
-# the protocol first_test_target (protocol window + appended subsequent days;
-# origin 100 is already 27 rows and is unchanged).
 EXT_N_TEST <- 27L
 EXT_ANCHORS <- list(
   "65"   = list(last_te = "2021-04-30"),
@@ -93,20 +97,12 @@ MASE_DEN_ANCHORS <- c("65" = 4.30443786982249, "67.5" = 4.78792134831461,
 MASE_TOL <- c("65" = 1e-9, "67.5" = 1e-9, "75" = 1e-9, "80" = 1e-9,
               "100" = 1e-3)   # locked G2a idiom (4-decimal anchor)
 
+# locked 100 percent deterministic anchors (1e-9)
 ANCHOR_100 <- list(
   sst_test   = 692.886666666667,
   pers_rmse  = 7.10886249170188, pers_mae  = 5.88518518518519,
   inc3w_rmse = 9.25892962376201, inc3w_mae = 8.34444444444444,
   inc0_rmse  = 4.94948556997668, inc0_mae  = 3.98888888888889)
-
-LOCKED100_REF <- data.frame(
-  model = c("A_inc_today", "D_inc_today_time", "B_inc_today_muspad",
-            "C_inc_today_muspad_noTime", "missForest_refit", "onlyTime_refit"),
-  locked_rmse_mean = c(15.2606313197549, 44.6475252865262, 35.3753176250488,
-                       36.4112814428329, 37.4860520393741, 47.9983203033106),
-  locked_rmse_sd = c(4.27375514182479, 16.6728115462864, 13.4327655518818,
-                     12.120286145926, 6.83123767116036, 19.1437945445196),
-  stringsAsFactors = FALSE)
 
 EXPECTED_IN <- c(missForest_refit = 122L, A_inc_today = 1L, D_inc_today_time = 2L,
                  B_inc_today_muspad = 123L, C_inc_today_muspad_noTime = 122L,
@@ -118,7 +114,9 @@ EPOCHS <- 30
 f <- 10
 repeats <- 10
 
-
+# ---------------------------------------------------------------------------
+# 1) load prepared dataset exactly as the locked scripts do
+# ---------------------------------------------------------------------------
 message("== 1) load prepared dataset ==")
 env <- new.env()
 load(DATA_FILE, envir = env)
@@ -140,15 +138,12 @@ y_raw280 <- d0[, 1]
 check("G0c", !anyNA(y_raw280) && all(y_raw280 > 0),
       "Inzidenz complete and positive (280 rows)")
 
-# column-2 part of locked G0d (split-independent); the locked single-origin
-# row-index guards (G0d tail / G0e) are replaced by the per-origin
-# G0s/G0t/G0u/G0v guards in section 5
+
 check("G0g", identical(colnames(df_ts_inc)[2], "time_day"),
       "col 2 = time_day")
 
 to_date <- function(ix) as.Date("2020-01-01") + df_ts_inc[ix, "time_day"] + 7
 
-# NA structure: exactly 110 NAs in exactly these 21 columns (probe 2026-11-05)
 NA_COLS <- c(euroimmun_result_quantitativ = 6L, s = 6L, rbd = 6L, s1 = 6L,
              s2 = 6L, nc = 6L, oc43s1 = 6L, oc43n = 6L, hku1s1 = 6L,
              hku1n = 6L, nl63s1 = 6L, nl63n = 6L, x229es1 = 6L, x229en = 6L,
@@ -224,9 +219,7 @@ mix_series <- list(
   `osnabrueck;reutlingen` = (wide$osnabrueck + wide$reutlingen) / 2,
   reutlingen              = wide$reutlingen)
 
-# ---------------------------------------------------------------------------
-# 4) incident features + G1 reconstruction guards
-# ---------------------------------------------------------------------------
+
 message("== 4) incident features + G1 reconstruction guard ==")
 off280 <- d0[["time_day"]]
 r0_280 <- numeric(280L); r2_280 <- numeric(280L)
@@ -351,11 +344,7 @@ check("G2e100", abs(sqrt(mean((s100$y_te - s100$predt0)^2)) - ANCHOR_100$inc0_rm
       sprintf("100 percent inc_today_plain RMSE %.4f / MAE %.4f (locked anchors)",
               sqrt(mean((s100$y_te - s100$predt0)^2)), mean(abs(s100$y_te - s100$predt0))))
 
-# --- missForest determinism probe (G2i; informational, NOT counted in
-#     n_fail). The per-origin G0v set.seed(10) draws above run before any
-#     missForest call, so the R RNG state at the first real imputation is
-#     deterministic on every invocation of this script; the probe tests
-#     whether missForest is state-sensitive on this all-numeric frame at all.
+
 message("-- G2i: missForest determinism probe (informational) --")
 f_probe <- df_ts_inc[s100$tr_i, -1]
 mf_a <- missForest(f_probe)$ximp
@@ -832,30 +821,6 @@ for (olab in ORIGINS) {
 contr_df    <- do.call(rbind, contr_rows)
 contr_ps_df <- do.call(rbind, contr_ps_rows)
 
-# --- 100 percent drift vs the locked 05.11 run ---
-drift_rows <- list()
-for (i in seq_len(nrow(LOCKED100_REF))) {
-  tl <- LOCKED100_REF$model[i]
-  d  <- res[[paste0("100|", tl)]]$seed_df
-  run_mean <- mean(d$test_rmse); run_sd <- sd(d$test_rmse)
-  if (tl %in% c("missForest_refit", "B_inc_today_muspad", "C_inc_today_muspad_noTime")) {
-    note <- if (MF_DETERMINISTIC)
-      "TF drift only (imputation state-insensitive, G2i probe verified)"
-    else
-      "TF drift + imputation-draw difference (locked session RNG state unknown; this run deterministic)"
-  } else {
-    note <- "TF drift only (R-side bit-identical to locked run)"
-  }
-  drift_rows[[i]] <- data.frame(
-    model = tl,
-    locked_rmse_mean = LOCKED100_REF$locked_rmse_mean[i],
-    locked_rmse_sd   = LOCKED100_REF$locked_rmse_sd[i],
-    run_rmse_mean = run_mean, run_rmse_sd = run_sd,
-    rmse_mean_diff = run_mean - LOCKED100_REF$locked_rmse_mean[i],
-    drift_note = note, stringsAsFactors = FALSE)
-}
-drift_df <- do.call(rbind, drift_rows)
-
 # --- test observations (all origins) + deterministic benchmark predictions ---
 tp_rows <- list()
 for (olab in ORIGINS) {
@@ -877,7 +842,6 @@ write_csv_delim(master_df,   file.path(OUT_DIR, paste0("mlp_incidence_variants_l
 write_csv_delim(ci_df,       file.path(OUT_DIR, paste0("mlp_incidence_variants_lp_seedavg_ci_", STAMP, ".csv")))
 write_csv_delim(contr_df,    file.path(OUT_DIR, paste0("mlp_incidence_variants_lp_contrasts_", STAMP, ".csv")))
 write_csv_delim(contr_ps_df, file.path(OUT_DIR, paste0("mlp_incidence_variants_lp_contrasts_perseed_", STAMP, ".csv")))
-write_csv_delim(drift_df,    file.path(OUT_DIR, paste0("mlp_incidence_variants_lp_drift_100_", STAMP, ".csv")))
 write_csv_delim(tp_df,       file.path(OUT_DIR, paste0("mlp_incidence_variants_lp_test_predictions_", STAMP, ".csv")))
 
 # --- repro: artifact manifest (md5 + size of every persisted file) ---
@@ -903,133 +867,4 @@ man <- data.frame(
 write_csv_delim(man, file.path(ART_DIR, paste0("manifest_", STAMP, ".csv")))
 message(sprintf("artifacts: %d files persisted + manifest (md5) written", nrow(man) - 1L))
 
-# ---------------------------------------------------------------------------
-# 12) README (BOM UTF-8)
-# ---------------------------------------------------------------------------
-rd <- c()
-rd <- c(rd, paste0("# MLP incidence variants - locked 05.11 protocol, all five rolling origins, 27-row test windows (", STAMP, ")"))
-rd <- c(rd, "")
-rd <- c(rd, "Re-run of the locked 05.11 MLP-variants protocol")
-rd <- c(rd, "(`mlp_incidence_variants_2026-11-05/mlp_incidence_variants_fit_2026-11-05.R`)")
-rd <- c(rd, "for all five rolling origins (65 / 67.5 / 75 / 80 / 100 percent of the")
-rd <- c(rd, "279-row prepared series), identical to the allorigins run except that")
-rd <- c(rd, "every origin's test set is EXTENDED to 27 observations (same protocol")
-rd <- c(rd, "test start + appended subsequent days). One code path, one run.")
-rd <- c(rd, "Fixed L4/E30 architecture, zero hyperparameter selection (the")
-rd <- c(rd, "documented contrast to the rolling run, which selected the best of")
-rd <- c(rd, "35 configs per variant per origin).")
-rd <- c(rd, "")
-rd <- c(rd, "TEST27 EXTENSION: every origin's test set is the 27-row window")
-rd <- c(rd, "starting at the protocol first_test_target (the protocol window")
-rd <- c(rd, "+ appended subsequent days; G11e verifies the prefix per origin):")
-rd <- c(rd, "")
-rd <- c(rd, "| origin | protocol test window | extended test window | appended |")
-rd <- c(rd, "|---|---|---|---|")
-rd <- c(rd, "| 65   | 2021-03-25..2021-04-19 (17) | 2021-03-25..2021-04-30 (27) | 10 |")
-rd <- c(rd, "| 67.5 | 2021-04-05..2021-04-30 (18) | 2021-04-05..2021-05-11 (27) | 9  |")
-rd <- c(rd, "| 75   | 2021-05-05..2021-06-02 (20) | 2021-05-05..2021-06-10 (27) | 7  |")
-rd <- c(rd, "| 80   | 2021-05-25..2021-06-25 (22) | 2021-05-25..2021-07-01 (27) | 5  |")
-rd <- c(rd, "| 100  | 2021-07-16..2021-08-23 (27) | unchanged (27)             | 0  |")
-rd <- c(rd, "")
-rd <- c(rd, "Origin 100 is IDENTICAL to the allorigins run: its drift table vs the")
-rd <- c(rd, "locked 05.11 run remains directly comparable. Training sets, validation")
-rd <- c(rd, "folds, batch sizes, mase_den, seeds and the L4/E30 architecture are")
-rd <- c(rd, "UNCHANGED relative to the allorigins run.")
-rd <- c(rd, "")
-rd <- c(rd, "E30 underfits the small-input variants: A / D / onlyTime are expected to")
-rd <- c(rd, "look bad at every origin (pre-announced).")
-rd <- c(rd, "")
-rd <- c(rd, "## Splits (train per rolling run splits.csv, anchor-guarded; test extended to 27 rows)")
-rd <- c(rd, "")
-rd <- c(rd, "| origin | origin date | train | test | test window | row gap |")
-rd <- c(rd, "|---|---|---|---|---|---|")
-for (i in seq_len(nrow(bench_df))) {
-  r <- bench_df[i, ]
-  rd <- c(rd, sprintf("| %s | %s | %d | %d | %s..%s | %d |",
-                      r$origin, r$origin_date, r$n_train, r$n_test,
-                      r$first_test_target, r$last_test_target, r$row_gap_at_test_start))
-}
-rd <- c(rd, "")
-rd <- c(rd, "## Outputs (this folder)")
-rd <- c(rd, "")
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_master_", STAMP, ".csv - 45 rows (5 origins x 6",
-     " treatments + 3 benchmarks); PRIMARY = mean of per-seed test RMSE (locked",
-     " convention)"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_seedavg_ci_", STAMP, ".csv - same 45 rows on the",
-     " rolling convention: seed-averaged predictions + 95 percent moving-block",
-     " CI (B=10000, block=7, seed 42)"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_contrasts_", STAMP, ".csv and",
-     " _contrasts_perseed_ - B-A, C-A, B-C, D-A per-seed test RMSE differences"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_drift_100_", STAMP, ".csv - this run's 100 percent",
-     " row vs the locked 05.11 100 percent run (run-to-run drift)"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_test_predictions_", STAMP, ".csv - all 135 test",
-     " observations (5 origins x 27) + deterministic benchmark predictions"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_benchmarks_", STAMP, ".csv - per-origin",
-     " deterministic anchors (mase_den, sst_test, benchmark RMSE/MAE)"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_guardlog_", STAMP, ".csv - all guard results"))
-rd <- c(rd, paste0("- mlp_incidence_variants_lp_perseed_<origin>_<treatment>_", STAMP, ".csv (30 files)",
-     " and _predictions_ (30 files) - per-treatment audit"))
-rd <- c(rd, paste0("- artifacts/<origin>_<treatment>/ (30 dirs) - REPRODUCIBILITY",
-     " ARTIFACTS: stage2_seed_<r>.h5 (r=1..10, the exact stage-2 models that",
-     " produced the test predictions), inputs.rds (imputed train+val and",
-     " 27-row test input frames), scaler.rds (locked scaling parameters)"))
-rd <- c(rd, paste0("- artifacts/manifest_", STAMP, ".csv - md5 + size manifest of",
-     " every artifact file + R/TF/python environment line"))
-rd <- c(rd, "")
-rd <- c(rd, "## Reproducibility")
-rd <- c(rd, "")
-rd <- c(rd, "Level 1 (this snapshot, GUARANTEED): every result is reproducible from")
-rd <- c(rd, "the persisted artifacts WITHOUT re-training. reinfer_repro_2026-11-09.R")
-rd <- c(rd, "loads the stage-2 .h5 weights + saved imputed inputs + scaler and")
-rd <- c(rd, "re-predicts (a) the 27-row window - must agree with this run's")
-rd <- c(rd, "predictions to float precision - and (b) the original 10 percent test")
-rd <- c(rd, "prefix (17/18/20/22/27 rows) of the SAME fixed model, so the 10pct vs")
-rd <- c(rd, "27-row comparison contains ZERO re-training drift (pure data effect).")
-rd <- c(rd, "Level 2 (full re-run of this script): the R side is reproducible (the")
-rd <- c(rd, "per-origin G0v set.seed(10) draws precede the first missForest call);")
-rd <- c(rd, "the TF side is not bit-reproducible (G2i probe below).")
-rd <- c(rd, sprintf("- G2i missForest determinism probe: %s (%s)",
-           if (MF_DETERMINISTIC) "PASS" else "FAIL",
-           if (MF_DETERMINISTIC)
-             "ximp bit-identical across 3 different global RNG states"
-           else
-             "ximp differs across 3 different global RNG states"))
-rd <- c(rd, "A full re-run therefore produces a NEW snapshot (new weights, new")
-rd <- c(rd, "missForest draws) whose results land within the measured run-to-run")
-rd <- c(rd, "drift envelope: 10-seed sampling noise plus TF oneDNN kernel noise -")
-rd <- c(rd, "verified comparisons show nothing beyond 3 x SE. The 100 percent drift")
-rd <- c(rd, "table below quantifies that envelope for this run.")
-rd <- c(rd, "")
-rd <- c(rd, "## 100 percent drift vs locked 05.11 (mean of per-seed test RMSE)")
-rd <- c(rd, "")
-rd <- c(rd, "| model | locked 05.11 | this run | diff | note |")
-rd <- c(rd, "|---|---|---|---|---|")
-for (i in seq_len(nrow(drift_df))) {
-  r <- drift_df[i, ]
-  rd <- c(rd, sprintf("| %s | %.4f | %.4f | %+.4f | %s |",
-                      r$model, r$locked_rmse_mean, r$run_rmse_mean,
-                      r$rmse_mean_diff, r$drift_note))
-}
-rd <- c(rd, "")
-writeLines(paste0("\ufeff", paste(rd, collapse = "\n"), "\n"),
-           file.path(OUT_DIR, paste0("README_", STAMP, ".md")))
 
-# ---------------------------------------------------------------------------
-# 13) console report
-# ---------------------------------------------------------------------------
-cat("\n================ FINAL REPORT ================\n")
-cat("Guards: ", n_fail, " failure(s); G2i probe: ",
-    if (MF_DETERMINISTIC) "PASS" else "FAIL", "\n\n")
-for (o in ORIGINS) {
-  cat(sprintf("-- master (origin %s; 27-row test; mean of per-seed test RMSE, locked convention) --\n", o))
-  print(master_df[master_df$origin == o,
-                  c("model", "kind", "rmse_mean", "rmse_sd", "mae_mean",
-                    "mase_mean", "r2_mean")])
-}
-cat("\n-- drift 100 vs locked 05.11 (origin 100 window unchanged) --\n")
-print(drift_df)
-cat("\nArtifacts: ", nrow(man) - 1L,
-    " files persisted under artifacts/ (md5 + env manifest: artifacts/manifest_",
-    STAMP, ".csv)\n", sep = "")
-cat("\nReproduce/extend this snapshot WITHOUT re-training: run reinfer_repro_2026-11-09.R\n")
-cat("\nAll outputs written to: ", OUT_DIR, "\n", sep = "")
