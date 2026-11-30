@@ -1,179 +1,4 @@
-# ============================================================================
-# mlp_incidence_variants_lockedprotocol_repro_2026-11-09.R
-#
-# REPRODUCIBLE CANONICAL SNAPSHOT of the locked 05.11 MLP-variants protocol
-# (mlp_incidence_variants_fit_2026-11-05.R) for ALL FIVE rolling origins
-# (65 / 67.5 / 75 / 80 / 100 percent of the 279-row prepared series), with
-# every origin's test set EXTENDED to 27 observations by appending the
-# subsequent days (same protocol test start). One code path, one run.
-#
-# PROTOCOL: IDENTICAL to the
-# mlp_incidence_variants_lockedprotocol_test27_2026-11-08 run (same seeds,
-# splits, folds, batches, L4/E30, UNSEEDED missForest, per-origin treatment
-# order). The only addition is PERSISTENCE of full model artifacts so that
-# every result of this snapshot can be reproduced by RE-INFERENCE without
-# re-training:
-#   results/artifacts/<origin>_<treatment>/
-#     stage2_seed_<r>.h5  (r = 1..10)  stage-2 weights -- the exact model
-#                                       that produced the test predictions
-#     inputs.rds          imputed train+val and 27-row test input frames
-#     scaler.rds          scale() center/scale of train+val (the locked
-#                         test-scaling parameters)
-#   results/artifacts/manifest_<STAMP>.csv  (md5 + size of every artifact)
-# Reproduction: reinfer_repro_2026-11-09.R loads these artifacts and
-# re-predicts (a) the 27-row window and (b) the original 10 percent test
-# prefix (17/18/20/22/27 rows) of the SAME fixed model -> exact
-# reproduction of this run's predictions and a DRIFT-FREE extension from
-# the 10 percent test to the 27-row test (no re-training in between).
-#
-# TEST27 EXTENSION
-#   - test = first 27 rows with target date >= protocol first_test_target
-#     (the protocol window is a strict row-index prefix; verified per
-#     origin by G11e):
-#       65   2021-03-25..2021-04-30  (17 + 10 appended)
-#       67.5 2021-04-05..2021-05-11  (18 +  9 appended)
-#       75   2021-05-05..2021-06-10  (20 +  7 appended)
-#       80   2021-05-25..2021-07-01  (22 +  5 appended)
-#       100  2021-07-16..2021-08-23  (27 +  0, UNCHANGED)
-#   - training set, validation fold, batch size, mase_den, seeds and the
-#     L4/E30 architecture are UNCHANGED relative to the allorigins run.
-#   - origin 100 therefore has the IDENTICAL window as the allorigins run:
-#     its drift table vs the locked 05.11 run remains directly comparable.
-#   - deterministic benchmarks (persistence7 / inc_3w / inc_today_plain)
-#     are recomputed on the 27-row windows (benchmarks CSV).
-#
-# PROTOCOL FIDELITY (verbatim port of mlp_incidence_variants_fit_2026-11-05.R)
-#   - L4/E30 MLP: 4 hidden layers x 10 units, 30 epochs, rmsprop/mse,
-#     batch = round(stage-1 train rows / 10) in BOTH stages (locked quirk),
-#     10 percent validation fold (fold 10 of cut(1:n_train, breaks=10),
-#     drawn under set.seed(10)), stage 2 re-fit on train+val with a fresh
-#     init, scale params from train+val applied to the test frame,
-#     seeds 1:10 with set.seed(r) + tf$random$set_seed(r) per stage,
-#     UNSEEDED missForest (two separate train/test calls),
-#     per-origin treatment order: missForest_refit, A_inc_today,
-#     D_inc_today_time, B_inc_today_muspad, C_inc_today_muspad_noTime
-#     (reuses B's imputed blocks), onlyTime_refit.
-#   - ZERO hyperparameter selection: the architecture is fixed for ALL
-#     variants. This is the documented contrast to the rolling run
-#     (mlp_rolling_origins_LSTM_start_10pct_fullmetrics_ci_7models), which
-#     selected the best of 35 configs per variant per origin.
-#   - E30 underfits the small-input variants: A / D / onlyTime are
-#     expected to look BAD at every origin (pre-announced).
-#
-# SPLITS
-#   - Train row indices come from the rolling run's
-#     results_full/splits.csv (source of truth) and are guarded against
-#     hard-coded anchors: origin date, train/test sizes, first/last test
-#     target, stage-1 train/val/batch sizes, mase_den, plus locked 100
-#     percent deterministic anchors.
-#   - train = rows with target date <= origin (UNCHANGED); test = the first
-#     27 rows with target date >= protocol first_test_target (gap-tolerant:
-#     the test window may start 0 or 1 rows after the train end; the gap
-#     value is reported in the guard log). G11e additionally verifies that
-#     the protocol window (first n_test rows) is a strict row-index prefix
-#     of the 27-row window.
-#
-# RNG / REPRODUCIBILITY (empirically verified 2026-11-08)
-#   - R's startup RNG state is random per session, so the locked
-#     header's "fixed startup RNG" claim is false.
-#   - THIS script is reproducible across re-runs: the per-origin G0v
-#     fold-size guard (section 5) runs set.seed(10) BEFORE the first
-#     missForest call, so the R RNG state at the first imputation is
-#     identical on every invocation (independent of session startup).
-#   - A / D / onlyTime (no NA in the inputs): the R side is bit-identical
-#     to the locked 100 percent run -> their 100 percent drift vs locked
-#     is TF drift only.
-#   - missForest_refit / B / C: the locked run's imputation draws came
-#     from its session's random startup state (no set.seed preceded the
-#     first call), so they are unmatchable. The informational G2i probe
-#     (section 5) tests whether missForest is state-sensitive on this
-#     all-numeric frame at all; the drift table attributes accordingly.
-#   - TF 2.15.1 CPU (oneDNN) is NOT bit-reproducible: 10-seed means drift
-#     run-to-run. The 100 percent row of this run measures exactly that.
-#
-# INPUTS (C: only, read-only; no S: dependency during the fit)
-#   - mlp_incidence_variants_2026-11-05/data_cache/ (5 of 7 files: main
-#     RData, city panel csv, RKI csv, series_trainval.csv, series_test.csv)
-#   - mlp_rolling_origins_LSTM_start_10pct_fullmetrics_ci_7models/
-#     results_full/splits.csv
-#   Outputs are written to this folder's results/ subdirectory (C: only;
-#   mirror to S: only after user confirmation, then hash-verified).
-#
-# ENVIRONMENT
-#   MLP_PYTHON          required for a full run: python.exe of the
-#                       TF 2.15.1 / Keras 2.15.0 venv
-#   MLP_LP_PREFLIGHT=1  run data load + all guards + splits + baselines +
-#                       G2i probe only (no TF), then exit 0
-#   MLP_LP_RUNID        (optional, 2026-11-12) rep01..rep99: run this
-#                       script as an INDEPENDENT locked re-training rep
-#                       (the way the 2026-11-09 run was generated from the
-#                       2026-11-08 run): same protocol, same inputs, full
-#                       provenance (artifacts + md5 manifest, re-inferable).
-#                       Outputs go to results/<runid>/ with names stamped
-#                       <date>_<runid>; the run is refused if that folder
-#                       is not empty. ADDITIONALLY, a fresh R RNG state
-#                       (set.seed(NULL)) is drawn right before the fit
-#                       loop, so each rep's missForest imputation draws
-#                       are a fresh independent draw - the same class of
-#                       run-to-run randomness (TF oneDNN drift + imputation
-#                       draws) that separated the 2026-11-08 and
-#                       2026-11-09 runs. All protocol-locked RNG is
-#                       unaffected (fold set.seed(10), per-seed
-#                       set.seed(r) + tf set_seed(r)). RUNID unset = the
-#                       canonical 2026-11-09 path, unchanged.
-#   MLP_LP_STAMP        (optional, 2026-11-12) explicit output-name stamp;
-#                       default "<date>_<runid>" when MLP_LP_RUNID is set,
-#                       "2026-11-09" otherwise. Set the SAME value in
-#                       train and reinfer when the two run on different
-#                       days.
-#
-# GUARDS (all logged to results/mlp_incidence_variants_lp_guardlog_*.csv)
-#   G0  dataset shape/sanity: locked G0a-G0c and G0f verbatim; G0g = the
-#       column-2 part of locked G0d; per-origin G0s/G0t/G0u/G0v replace
-#       the single-origin G0d/G0e
-#   G1  standort / RKI / feature reconstruction: locked G1a-G1g verbatim
-#   G2  per-origin mase_den anchors (G2m); G2b100-G2e100 = locked 100
-#       percent deterministic anchors (benchmark RMSE/MAE, sst_test);
-#       G2i = informational missForest determinism probe (NOT counted in
-#       n_fail)
-#   G3  fold assignment identical across treatments within an origin
-#   G4  split sizes / batch / finite matrices per origin-treatment
-#   G5  universal LOOSE sanity ranges (per-seed test RMSE in [0.5, 500],
-#       mean in [0.5, 250]) + zero sMAPE denominators. Superset of the
-#       locked per-treatment ranges (which were calibrated at origin 100
-#       and are not portable to other origins); see header.
-#   G6  evaluate vs predict test MSE agree (max rel diff < 1e-3)
-#   G7-G9 B/C input consistency (locked idioms)
-#   G11e test27: the 27-row test window = protocol window (strict row-index
-#        prefix) + appended days; length 27; extended last target date
-#   G12 repro: 10 stage-2 checkpoints saved per origin-treatment (non-empty)
-#
-# REPORTING
-#   Primary (locked convention): mean of per-seed test RMSE over seeds
-#   1:10 (+SD). Complement (rolling convention, for comparability with
-#   the rolling table): seed-averaged predictions + 95 percent moving-
-#   block bootstrap CI (B=10000, block=7, seed 42).
-# ============================================================================
 
-# ---------------------------------------------------------------------------
-# 0) setup
-# ---------------------------------------------------------------------------
-PREFLIGHT <- identical(Sys.getenv("MLP_LP_PREFLIGHT", unset = "0"), "1")
-PYTHON <- Sys.getenv("MLP_PYTHON", unset = "")
-if (!PREFLIGHT && (!nzchar(PYTHON) || !file.exists(PYTHON))) {
-  stop("MLP_PYTHON must point to the python.exe of the TF 2.15.1 venv (preflight run: set MLP_LP_PREFLIGHT=1)")
-}
-
-# --- run parameterization (2026-11-12 candidate-pool extension) ---
-# RUNID unset  -> canonical 2026-11-09 behavior, byte-identical (STAMP
-#                 "2026-11-09", OUT_DIR results/, G0v-anchored imputation).
-# RUNID repXX  -> independent locked re-training rep with FULL provenance
-#                 (same protocol, same inputs, same lock: artifacts +
-#                 manifest + re-infer), OUT_DIR results/<runid>/, and a
-#                 FRESH imputation RNG state (set.seed(NULL) before the
-#                 fit loop) so each rep is an independent draw of the
-#                 same run-to-run randomness (TF oneDNN drift + imputation
-#                 draws) that separated the 2026-11-08 and 2026-11-09 runs.
 RUNID <- "refit"
 STAMP <- Sys.getenv("MLP_LP_STAMP", "refit")
 OUT_DIR <- Sys.getenv("MLP_RUN_DIR", "MLP/results/refit")
@@ -195,9 +20,7 @@ suppressPackageStartupMessages({
   library(tidyverse)
 })
 
-# ---------------------------------------------------------------------------
-# guard bookkeeping (locked idiom)
-# ---------------------------------------------------------------------------
+
 n_fail <- 0L
 guard_rows <- list()
 check <- function(id, ok, detail = "") {
@@ -270,14 +93,12 @@ MASE_DEN_ANCHORS <- c("65" = 4.30443786982249, "67.5" = 4.78792134831461,
 MASE_TOL <- c("65" = 1e-9, "67.5" = 1e-9, "75" = 1e-9, "80" = 1e-9,
               "100" = 1e-3)   # locked G2a idiom (4-decimal anchor)
 
-# locked 100 percent deterministic anchors (1e-9)
 ANCHOR_100 <- list(
   sst_test   = 692.886666666667,
   pers_rmse  = 7.10886249170188, pers_mae  = 5.88518518518519,
   inc3w_rmse = 9.25892962376201, inc3w_mae = 8.34444444444444,
   inc0_rmse  = 4.94948556997668, inc0_mae  = 3.98888888888889)
 
-# locked 05.11 run, 100 percent: per-seed mean/SD of test RMSE (drift ref)
 LOCKED100_REF <- data.frame(
   model = c("A_inc_today", "D_inc_today_time", "B_inc_today_muspad",
             "C_inc_today_muspad_noTime", "missForest_refit", "onlyTime_refit"),
@@ -297,9 +118,7 @@ EPOCHS <- 30
 f <- 10
 repeats <- 10
 
-# ---------------------------------------------------------------------------
-# 1) load prepared dataset exactly as the locked scripts do
-# ---------------------------------------------------------------------------
+
 message("== 1) load prepared dataset ==")
 env <- new.env()
 load(DATA_FILE, envir = env)
@@ -724,16 +543,7 @@ block_df <- function(ximp) {
   d
 }
 
-# ---- rep runs only: fresh imputation RNG state (see header ENVIRONMENT) ----
-# Canonical: the per-origin G0v set.seed(10) draws (section 5) leave a
-# DETERMINISTIC global R RNG state at the first missForest call, so plain
-# re-runs never redraw imputation. An independent rep run must instead be
-# generated the way the 2026-11-09 run was generated from the 2026-11-08
-# run: independent fresh training whose first missForest call consumed an
-# uncontrolled (fresh) R RNG state. set.seed(NULL) draws exactly that: a
-# fresh OS-entropy state, distinct per process. Protocol-locked RNG after
-# this point is unaffected (fit_treatment fold set.seed(10); per-seed
-# set.seed(r) + tf set_seed(r)).
+
 if (nzchar(RUNID)) {
   set.seed(NULL)
   cat("fresh imputation RNG state drawn via set.seed(NULL) | runid:", RUNID,
