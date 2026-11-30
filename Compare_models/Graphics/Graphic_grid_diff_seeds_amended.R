@@ -10,9 +10,13 @@ library(stringr)
 
 Sys.setlocale("LC_TIME", "C")
 
-INPUT_ROOT <- "S:/PROJACTIVE/MUSPAD-LABORERGEBNISSE/LOKI_ML/muspad-ml-loki-sp2.1/Compare_models/Graphics/Predicted_values"
+script_file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+stopifnot(length(script_file)==1L)
+SCRIPT_DIR <- dirname(normalizePath(script_file, mustWork=TRUE))
 
-OUTPUT_ROOT <- "S:/PROJACTIVE/MUSPAD-LABORERGEBNISSE/LOKI_ML/muspad-ml-loki-sp2.1/Compare_models/Graphics/Amended_figures_16panel_TIF_v10"
+INPUT_ROOT <- Sys.getenv("MUSPAD_PRED_DIR", file.path(SCRIPT_DIR, "Predicted_values"))
+
+OUTPUT_ROOT <- Sys.getenv("MUSPAD_FIG_DIR", file.path(SCRIPT_DIR, "Amended_figures_16panel_TIF_v10"))
 
 # Common y-axis settings for all figures
 Y_MIN <- 0
@@ -26,12 +30,12 @@ FIG_HEIGHT_CM <- 20.8
 # Names are facet labels.
 # File patterns identify the original RData files.
 model_patterns <- c(
-  "LASSO MuSPAD" = "^LASSO_MuSPAD_7day",
-  "LASSO time" = "^LASSO_baseline_7day",
+  "LASSO MuSPAD" = "^(LASSO_MuSPAD_7day|LASSO_7day_MuSPAD)$",
+  "LASSO time" = "^(LASSO_baseline_7day|LASSO_7day_baseline)$",
   "LASSO MuSPAD incidence" = "^LASSO_MuSPAD_incidence_no_time_7day",
   "LASSO incidence" = "^LASSO_incidence_only_7day",
-  "MLP MuSPAD time" = "^MLP_7day_MuSPAD_seeds",
-  "MLP time" = "^MLP_7day_baseline_seeds",
+  "MLP MuSPAD time" = "^(MLP_7day_MuSPAD_seeds|MLP_MuSPAD_time_no_inc_seeds)$",
+  "MLP time" = "^(MLP_7day_baseline_seeds|MLP_time_only_seeds)$",
   "MLP MuSPAD incidence" = "^MLP_MuSPAD_incidence_no_time_seeds",
   "MLP incidence" = "^MLP_incidence_only_seeds",
   "LSTM MuSPAD" = "^LSTM_7day_MuSPAD_seeds",
