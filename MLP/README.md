@@ -138,8 +138,6 @@ The following scripts provide the model fitting, prediction and export workflow:
 2. `mlp_reinfer_predictions.R`: generates training and test predictions from the saved models and preprocessing artifacts.
 3. `mlp_export_predictions_RData.R`: exports the predictions into the RData format used for the performance evaluation and figures.
 
-The selected MLP architecture uses four hidden layers with ten units per layer and 30 training epochs.
-
 The fitting workflow requires the original modeling dataset and the corresponding incidence data. The Keras-2 environment described above is used for model fitting and prediction.
 
 The input data and Python executable can be specified using the following environment variables:
