@@ -1,5 +1,4 @@
-# Re-inference of the saved rep24-protocol models. See README_rolling_origins.md.
-# deterministic CPU matmul; MUST be set before tensorflow is imported
+
 Sys.setenv(OMP_NUM_THREADS = "1", OMP_DYNAMIC = "FALSE")
 
 options(warn = 1)
@@ -13,15 +12,7 @@ suppressWarnings(suppressMessages({
   library(keras)
 }))
 
-# --- session fix: make the R keras lazy import of "tensorflow.keras" succeed ---
-# In this venv (TF 2.15.1) the R keras package's .onLoad sets TF_USE_LEGACY_KERAS=1.
-# Under that flag tensorflow/__init__.py assigns a KerasLazyLoader to the tf.keras
-# attribute, and the dotted module import "tensorflow.keras" fails inside CPython's
-# path finder (ModuleNotFoundError) which R keras' on_error handler swallows into a
-# bare "Fehler: ". Plain top-level `import keras` is unaffected. Pre-seed
-# sys.modules["tensorflow.keras"] with the real top-level keras module so the lazy
-# import becomes a sys.modules cache hit (same keras 2.15.0 code the canonical run
-# used, i.e. keras.src.*).
+
 py_run_string(paste(
   "import sys, importlib as _il",
   "_tfp = _il.import_module('tensorflow')",
@@ -29,13 +20,7 @@ py_run_string(paste(
   "sys.modules['tensorflow.keras'] = _kmod",
   "print('preseed ok; keras file:', _kmod.__file__)", sep = "\n"))
 
-# --- run parameterization (2026-11-12 candidate-pool extension) ---
-# RUNID unset -> canonical: verify the 2026-11-09 run (results/).
-# RUNID repXX -> verify that rep's own run: artifacts + perseed/prediction
-# CSVs from results/<runid>/, reinfer outputs to results/<runid>/reinfer/.
-# The 2026-11-08 drift baselines (OLD_DIR / T27_DIR) stay FIXED for every
-# rep, so all candidates remain comparable on one baseline. MLP_LP_STAMP
-# must equal the stamp the training used (set it identically in both).
+
 STAMP <- Sys.getenv("MLP_LP_STAMP", "refit")
 OUT_DIR <- Sys.getenv("MLP_RUN_DIR", "MLP/results/refit")
 ART_DIR <- file.path(OUT_DIR, "artifacts")
@@ -68,9 +53,6 @@ EXPECTED_IN <- c(missForest_refit = 122L, A_inc_today = 1L,
                  D_inc_today_time = 2L, B_inc_today_muspad = 123L,
                  C_inc_today_muspad_noTime = 122L, onlyTime_refit = 1L)
 
-# ---------------------------------------------------------------------------
-# guard bookkeeping (locked idiom)
-# ---------------------------------------------------------------------------
 n_fail <- 0L
 guard_rows <- list()
 check <- function(id, ok, detail = "") {
