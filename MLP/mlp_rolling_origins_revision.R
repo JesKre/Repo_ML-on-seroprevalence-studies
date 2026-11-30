@@ -108,7 +108,6 @@ EXPECTED_IN <- c(missForest_refit = 122L, A_inc_today = 1L, D_inc_today_time = 2
                  B_inc_today_muspad = 123L, C_inc_today_muspad_noTime = 122L,
                  onlyTime_refit = 1L)
 
-# locked fit constants
 LAYER <- 4
 EPOCHS <- 30
 f <- 10
